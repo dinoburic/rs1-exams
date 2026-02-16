@@ -1,67 +1,79 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
-import { FormArray, FormBuilder, FormGroup, Validators } from '@angular/forms';
-import {FakturaTip} from '../../../../../api-services/fakture/fakture-api.models';
-import { ProductCategoriesApiService } from '../../../../../api-services/product-categories/product-categories-api.service';
-import { ToasterService } from '../../../../../core/services/toaster.service';
-import { FaktureApiService } from '../../../../../api-services/fakture/fakture-api.service';
+import { FormArray, FormBuilder, FormGroup } from '@angular/forms';
+import { NacinPlacanjaType } from '../../../../api-services/uplate/uplate-api.models';
+import {
+  ListOrdersWithItemsQueryDto,
+  ListOrdersWithItemsQueryDtoItem
+} from '../../../../api-services/orders/orders-api.models';
+import { ToasterService } from '../../../../core/services/toaster.service';
+import { OrdersApiService } from '../../../../api-services/orders/orders-api.service';
+import { UplateApiService } from '../../../../api-services/uplate/uplate-api.service';
 
-interface Tip {
-  id: FakturaTip;
-  name: string;
-}
-
-interface Kategorija {
-  id: number;
+interface NacinPlacanja {
+  id: NacinPlacanjaType;
   name: string;
 }
 
 @Component({
-  selector: 'app-faktura-add',
+  selector: 'app-uplata-add',
   standalone: false,
-  templateUrl: './faktura-add.component.html',
-  styleUrl: './faktura-add.component.scss'
+  templateUrl: './uplata-add.component.html',
+  styleUrl: './uplata-add.component.scss'
 })
-export class FakturaAddComponent {
+export class UplataAddComponent implements OnInit {
   private router = inject(Router);
   private fb = inject(FormBuilder);
-  private categoriesApi = inject(ProductCategoriesApiService);
+  private ordersApi = inject(OrdersApiService);
   private toaster = inject(ToasterService);
-  private api = inject(FaktureApiService);
+  private api= inject(UplateApiService);
 
   form: FormGroup;
   isSaving = false;
   isLoading = false;
 
-  tipovi: Tip[] = [
-    { id: FakturaTip.Ulazna, name: 'Ulazna' },
-    { id: FakturaTip.Izlazna, name: 'Izlazna' }
-  ];
 
-  //ispitni zadatak: zamjeniti hardkodirano sa API rezultatom
-
- 
-kategorije: any;
+  narudzbe: ListOrdersWithItemsQueryDto[] = [];
+  selectedOrderItems: ListOrdersWithItemsQueryDtoItem[] = [];
 
   constructor() {
     this.form = this.fb.group({
-      brojRacuna: [''],
-      tip: [''],
-      note: [''],
+      brojUplate: [''],
+      orderId: [''],
+      napomena: [''],
       items: this.fb.array([])
     });
- this.categoriesApi.list().subscribe({
-        next: (response) => {
-          this.kategorije= response.items;
-        },
-        error: (err) => {
-          this.toaster.error('Failed to load categories');
-          console.error('Load categories error:', err);
-        }
-      });
-    // Dodaj dvije početne stavke
+
+    // Dodaj dvije pocetne stavke
     this.addItem();
     this.addItem();
+  }
+
+  ngOnInit(): void {
+     this.ordersApi.listWithItems().subscribe({
+      next: (response) => {
+        this.narudzbe = response.items;
+        console.log(response.items);
+      },
+      error: (err) => {
+        this.toaster.error('Failed to load products');
+        console.error('Load products error:', err);
+      }
+    })
+    this.form.get('orderId')?.valueChanges.subscribe(val=>{
+        this.onOrderChange(val);
+      })
+
+     
+  }
+
+  onOrderChange(orderId: number): void {
+    const order = this.narudzbe.find(o => o.id === orderId);
+    this.selectedOrderItems = order ? order.items : [];
+    this.items.clear();
+    if(order) {
+      this.addItem();
+    }
   }
 
   get items(): FormArray {
@@ -70,9 +82,9 @@ kategorije: any;
 
   addItem(): void {
     const itemGroup = this.fb.group({
-      productCategoryId: [''],
-      productName: [''],
-      quantity: [1]
+      productId: [1],
+      kolicina: [1],
+      nacinPlacanja: ['']
     });
     this.items.push(itemGroup);
   }
@@ -82,40 +94,27 @@ kategorije: any;
   }
 
   onCancel(): void {
-    this.router.navigate(['/admin/fakture']);
+    this.router.navigate(['/admin/uplate']);
   }
 
   onSubmit(): void {
-    if (this.form.valid) {
-      // TODO: Implementirati save logiku
-      this.isSaving = true;
+    if(this.form.invalid || this.isSaving ||  this.isLoading) {
+      this.form.markAllAsTouched();
+      return;
+    }
 
+    this.isSaving=true;
     const raw = this.form.getRawValue();
     const payload = {
-      brojRacuna: this.form.value.brojRacuna,
-      note: this.form.value.note,
-      tip: this.form.value.tip,
-      items: raw.items.map((item:any)=>({
-        productName:item.productName,
-        productCategoryId:item.productCategoryId,
-        quantity: item.quantity
+      brojUplate: this.form.value.brojUplate,
+      orderId: this.form.value.orderId,
+      napomena: this.form.value.napomena,
+      items: raw.items.map((ite:any)=>({
+        productId: ite.productId,
+        kolicina: ite.kolicina,
+        nacinPlacanja: Number(ite.nacinPlacanja)
       }))
     }
 
-    this.api.create(payload).subscribe({
-      next: () => {
-        this.isSaving = false;
-        this.toaster.success('Faktura  uspješno kreirana');
-        this.router.navigate(['/admin/fakture']);
-      },
-      error: (err) => {
-        this.isSaving = false;
-        this.toaster.error('Failed to update order');
-        console.error('Update order error:', err);
-      }
-    });
-      console.log('Form data:', this.form.value);
-      this.router.navigate(['/admin/fakture']);
-    }
   }
 }
